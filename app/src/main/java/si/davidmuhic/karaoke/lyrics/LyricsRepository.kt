@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
 import si.davidmuhic.karaoke.Prefs
+import si.davidmuhic.karaoke.link.PhoneLink
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -17,6 +18,10 @@ import java.util.concurrent.Executors
 class LyricsRepository(context: Context) {
 
     private val prefs = Prefs(context)
+
+    init {
+        PhoneLink.init(context)
+    }
 
     private val sources: List<LyricSource> = listOf(LrclibSource(), NetEaseSource())
     private val cacheDir = File(context.filesDir, "lyrics").apply { mkdirs() }
@@ -34,7 +39,7 @@ class LyricsRepository(context: Context) {
                 resolve(track, file)
             } catch (e: Exception) {
                 Log.w(TAG, "Lyrics lookup failed for ${track.key}", e)
-                main.post { callback(Lyrics.Error("No connection — lyrics will load once online")) }
+                main.post { callback(Lyrics.Error(if (PhoneLink.isConfigured()) "No internet — is Karaoke Link running on the phone?" else "No connection — lyrics will load once online")) }
                 return@execute
             }
             // Build results here: json is still being modified on this thread.
@@ -48,7 +53,10 @@ class LyricsRepository(context: Context) {
         }
     }
 
-    fun shutdown() = executor.shutdownNow()
+    fun shutdown() {
+        executor.shutdownNow()
+        PhoneLink.disconnect()
+    }
 
     private fun cacheFile(track: Track) = File(cacheDir, sha1(track.key) + ".json")
 

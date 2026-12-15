@@ -1,7 +1,11 @@
 package si.davidmuhic.karaoke
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -22,11 +26,14 @@ import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import si.davidmuhic.karaoke.link.PhoneLink
 
 /** Setup screen: grants permissions and edits settings. Built in code to keep the project small. */
 class SetupActivity : Activity() {
 
     private lateinit var prefs: Prefs
+    private lateinit var linkStatus: TextView
     private val statusRows = mutableListOf<Pair<TextView, (Context) -> Boolean>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,6 +97,20 @@ class SetupActivity : Activity() {
         )
         column.addView(deeplKeyField())
 
+        column.addView(section("Phone link (no hotspot needed)"))
+        column.addView(
+            text(
+                "Install Karaoke Link on your phone, then choose the phone here. Whenever the head unit " +
+                    "has no internet, lyrics are fetched through the phone over Bluetooth.",
+                13f,
+                dim = true,
+            ),
+        )
+        linkStatus = text("", 15f)
+        column.addView(linkStatus)
+        column.addView(button("Choose phone") { choosePhone() })
+        column.addView(button("Test phone link") { testPhoneLink() })
+
         column.addView(section("Use"))
         column.addView(
             text(
@@ -117,13 +138,78 @@ class SetupActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshStatuses()
         // Restart so the service picks up location for the speed gate.
+        if (requestCode == 3 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) choosePhone()
         if (requestCode == 1 && KaraokeService.running) {
             startService(KaraokeService.intent(this, KaraokeService.ACTION_QUIT))
             window.decorView.postDelayed({ KaraokeService.send(this, KaraokeService.ACTION_START) }, 500)
         }
     }
 
+    private fun refreshLinkStatus() {
+        linkStatus.text = if (prefs.linkAddress.isBlank()) "Phone: not set" else "Phone: ${prefs.linkName}"
+    }
+
+    /** Lists paired Bluetooth devices so the user can pick the phone running Karaoke Link. */
+    @SuppressLint("MissingPermission")
+    private fun choosePhone() {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 3)
+            return
+        }
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        val devices = adapter?.bondedDevices?.toList().orEmpty()
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "No paired devices — pair your phone with the head unit first", Toast.LENGTH_LONG).show()
+            return
+        }
+        val names = devices.map { (it.name ?: it.address) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Which device is your phone?")
+            .setItems(names) { _, which ->
+                prefs.linkAddress = devices[which].address
+                prefs.linkName = names[which]
+                PhoneLink.disconnect()
+                refreshLinkStatus()
+            }
+            .setNeutralButton("Don't use a phone") { _, _ ->
+                prefs.linkAddress = ""
+                prefs.linkName = ""
+                PhoneLink.disconnect()
+                refreshLinkStatus()
+            }
+            .show()
+    }
+
+    /** Fetches a tiny LRCLIB search through the phone to prove the whole chain works. */
+    private fun testPhoneLink() {
+        if (prefs.linkAddress.isBlank()) {
+            Toast.makeText(this, "Choose your phone first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        PhoneLink.init(this)
+        linkStatus.text = "Testing ${prefs.linkName}…"
+        Thread {
+            val message = try {
+                val (code, _) = PhoneLink.execute(
+                    "GET",
+                    "https://lrclib.net/api/search?q=hello",
+                    mapOf("User-Agent" to "AgamaKaraoke/1.0"),
+                )
+                if (code == 200) "Phone link works ✓" else "Phone answered, but LRCLIB returned $code"
+            } catch (e: Exception) {
+                "Phone link failed: ${e.message}. Is Karaoke Link on and Bluetooth connected?"
+            }
+            runOnUiThread {
+                refreshLinkStatus()
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
     private fun refreshStatuses() {
+        refreshLinkStatus()
         for ((label, check) in statusRows) {
             val ok = check(this)
             label.text = if (ok) "✓" else "✗"

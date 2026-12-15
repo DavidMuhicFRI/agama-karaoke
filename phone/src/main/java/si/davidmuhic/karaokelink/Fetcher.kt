@@ -1,0 +1,61 @@
+package si.davidmuhic.karaokelink
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * Performs the HTTP request the head unit asked for, over the phone's own internet.
+ * Only lyric and translation services are allowed, so the link can't be used as a general proxy.
+ */
+object Fetcher {
+
+    private val allowedHosts = setOf(
+        "lrclib.net",
+        "music.163.com",
+        "clients5.google.com",
+        "api-free.deepl.com",
+        "api.deepl.com",
+    )
+    private const val TIMEOUT_MS = 10_000
+
+    fun handle(request: JSONObject): JSONObject = try {
+        val url = URL(request.getString("url"))
+        require(url.protocol == "https") { "Only https is allowed" }
+        require(url.host in allowedHosts) { "Host not allowed: ${url.host}" }
+        val (code, body) = fetch(url, request)
+        JSONObject().put("code", code).put("body", body)
+    } catch (e: Exception) {
+        JSONObject().put("code", -1).put("error", e.toString())
+    }
+
+    private fun fetch(url: URL, request: JSONObject): Pair<Int, String> {
+        val conn = url.openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = TIMEOUT_MS
+            val headers = request.optJSONObject("headers")
+            headers?.keys()?.forEach { name -> conn.setRequestProperty(name, headers.getString(name)) }
+
+            if (request.optString("method") == "POST") {
+                val form = request.optJSONArray("form")
+                val encoded = (0 until (form?.length() ?: 0)).joinToString("&") { i ->
+                    val pair = form!!.getJSONArray(i)
+                    pair.getString(0) + "=" + URLEncoder.encode(pair.getString(1), "UTF-8")
+                }
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                conn.outputStream.use { it.write(encoded.toByteArray()) }
+            }
+
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to body
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

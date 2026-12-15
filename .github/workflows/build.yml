@@ -26,21 +26,26 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          gradle :app:assembleRelease --no-daemon 2>&1 | tee build.log || {
-            grep -E "^e: " build.log | head -20 | while read -r line; do echo "::error::$line"; done
+          gradle :app:assembleRelease :phone:assembleRelease --no-daemon 2>&1 | tee build.log || {
+            grep -E "^e: |rror:|What went wrong" -A1 build.log | head -30 | while read -r line; do echo "::error::$line"; done
             exit 1
           }
           cp app/build/outputs/apk/release/app-release.apk karaoke.apk
+          cp phone/build/outputs/apk/release/phone-release.apk karaoke-link.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: karaoke-apk
-          path: karaoke.apk
+          name: karaoke-apks
+          path: |
+            karaoke.apk
+            karaoke-link.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Build ${{ github.run_number }}
-          files: karaoke.apk
+          files: |
+            karaoke.apk
+            karaoke-link.apk
           make_latest: true

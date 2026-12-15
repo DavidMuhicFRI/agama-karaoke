@@ -41,4 +41,13 @@ class Prefs(context: Context) {
     var deeplKey: String
         get() = sp.getString("deepl_key", "").orEmpty()
         set(value) = sp.edit().putString("deepl_key", value.trim()).apply()
+
+    /** Bluetooth address of the phone running Karaoke Link; empty when not set up. */
+    var linkAddress: String
+        get() = sp.getString("link_address", "").orEmpty()
+        set(value) = sp.edit().putString("link_address", value).apply()
+
+    var linkName: String
+        get() = sp.getString("link_name", "").orEmpty()
+        set(value) = sp.edit().putString("link_name", value).apply()
 }

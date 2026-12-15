@@ -1,15 +1,36 @@
 package si.davidmuhic.karaoke.lyrics
 
+import si.davidmuhic.karaoke.link.PhoneLink
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
-/** Minimal blocking HTTP GET for the lyric sources; call only from a background thread. */
+/**
+ * Minimal blocking HTTP for the lyric sources; call only from a background thread.
+ * Without internet on the head unit, requests go through the phone over Bluetooth ([PhoneLink]).
+ */
 object Http {
 
     private const val TIMEOUT_MS = 8_000
 
-    fun get(url: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
+    fun get(url: String, headers: Map<String, String> = emptyMap()): Pair<Int, String> =
+        route({ PhoneLink.execute("GET", url, headers) }) { directGet(url, headers) }
+
+    fun post(url: String, form: List<Pair<String, String>>, headers: Map<String, String> = emptyMap()): Pair<Int, String> =
+        route({ PhoneLink.execute("POST", url, headers, form) }) { directPost(url, form, headers) }
+
+    /** Uses the phone when offline; if a direct request fails and a phone is set up, tries the phone too. */
+    private fun route(viaPhone: () -> Pair<Int, String>, direct: () -> Pair<Int, String>): Pair<Int, String> {
+        if (PhoneLink.shouldUse()) return viaPhone()
+        return try {
+            direct()
+        } catch (e: IOException) {
+            if (PhoneLink.isConfigured()) viaPhone() else throw e
+        }
+    }
+
+    private fun directGet(url: String, headers: Map<String, String>): Pair<Int, String> {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = TIMEOUT_MS
@@ -25,7 +46,7 @@ object Http {
     }
 
     /** POST of a URL-encoded form; [form] may repeat keys. */
-    fun post(url: String, form: List<Pair<String, String>>, headers: Map<String, String> = emptyMap()): Pair<Int, String> {
+    private fun directPost(url: String, form: List<Pair<String, String>>, headers: Map<String, String>): Pair<Int, String> {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = TIMEOUT_MS

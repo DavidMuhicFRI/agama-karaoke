@@ -14,6 +14,14 @@ Open this on the head unit's browser and install:
 
 Then open **Karaoke Setup**, grant the permissions, and add **Karaoke** as a shortcut in AGAMA.
 
+### No hotspot: Karaoke Link (phone app)
+
+Install on the phone: **https://github.com/DavidMuhicFRI/agama-karaoke/releases/latest/download/karaoke-link.apk**
+
+Open it, allow Bluetooth, and leave the link on. On the head unit: Karaoke Setup → Phone link → Choose phone.
+Whenever the head unit has no internet, lyric and translation requests go to the phone over Bluetooth
+(RFCOMM) and the phone fetches them with mobile data. Only lyric/translation hosts are allowed.
+
 Every push to `main` builds a new signed APK via GitHub Actions; installing it updates the app in place.
 
 ## How it works

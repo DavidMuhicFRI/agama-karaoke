@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "AgamaKaraoke"
-include(":app")
+include(":app", ":phone")
