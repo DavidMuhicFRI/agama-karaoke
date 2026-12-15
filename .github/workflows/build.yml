@@ -23,6 +23,19 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Probe APIs
+        continue-on-error: true
+        run: |
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+          S=$(curl -s -G -A "$UA" -e https://music.163.com/ --data-urlencode "s=夜に駆ける YOASOBI" -d type=1 -d limit=3 -d offset=0 https://music.163.com/api/search/get)
+          ID=$(echo "$S" | jq -r '.result.songs[0].id')
+          L=$(curl -s -A "$UA" -e https://music.163.com/ "https://music.163.com/api/song/lyric?id=$ID&lv=1&kv=1&tv=-1&rv=-1")
+          echo "::notice title=keys $ID::$(echo "$L" | jq -c 'keys')"
+          echo "::notice title=roma::$(echo "$L" | jq -r '.romalrc.lyric // "none"' | head -c 300 | tr '\n' '|')"
+          echo "::notice title=lrc::$(echo "$L" | jq -r '.lrc.lyric' | sed -n '1,6p' | tr '\n' '|')"
+          G=$(curl -s -A "$UA" --data-urlencode $'q=沈むように溶けてゆくように\n二人だけの空が広がる夜に' "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t")
+          echo "::notice title=google::$(echo "$G" | head -c 400)"
+
       - name: Build
         run: |
           set -o pipefail
