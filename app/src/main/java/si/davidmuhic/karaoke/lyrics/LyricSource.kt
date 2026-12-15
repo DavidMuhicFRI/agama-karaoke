@@ -6,6 +6,8 @@ data class FoundLyrics(
     val synced: String = "",
     val plain: String = "",
     val instrumental: Boolean = false,
+    /** Romanized lyrics in LRC format with the same timestamps as [synced], if the source has them. */
+    val romanized: String = "",
 ) {
     val hasSynced: Boolean get() = synced.isNotBlank()
 }

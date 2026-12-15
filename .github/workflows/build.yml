@@ -27,14 +27,13 @@ jobs:
         continue-on-error: true
         run: |
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-          S=$(curl -s -G -A "$UA" -e https://music.163.com/ --data-urlencode "s=夜に駆ける YOASOBI" -d type=1 -d limit=3 -d offset=0 https://music.163.com/api/search/get)
-          ID=$(echo "$S" | jq -r '.result.songs[0].id')
-          L=$(curl -s -A "$UA" -e https://music.163.com/ "https://music.163.com/api/song/lyric?id=$ID&lv=1&kv=1&tv=-1&rv=-1")
-          echo "::notice title=keys $ID::$(echo "$L" | jq -c 'keys')"
-          echo "::notice title=roma::$(echo "$L" | jq -r '.romalrc.lyric // "none"' | head -c 300 | tr '\n' '|')"
-          echo "::notice title=lrc::$(echo "$L" | jq -r '.lrc.lyric' | sed -n '1,6p' | tr '\n' '|')"
-          G=$(curl -s -A "$UA" --data-urlencode $'q=沈むように溶けてゆくように\n二人だけの空が広がる夜に' "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t")
-          echo "::notice title=google::$(echo "$G" | head -c 400)"
+          T=$'沈むように溶けてゆくように\n二人だけの空が広がる夜に'
+          p() { echo "::notice title=$1::$(echo "$2" | head -c 300 | tr '\n' '|')"; }
+          p gtx-get "$(curl -s -G -A "$UA" --data-urlencode "q=$T" "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t")"
+          p clients5 "$(curl -s -G -A "$UA" --data-urlencode "q=$T" "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=en")"
+          p gtx-tgc "$(curl -s -G -A "$UA" --data-urlencode "q=$T" "https://translate.google.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t")"
+          p mymemory "$(curl -s -G --data-urlencode "q=$T" "https://api.mymemory.translated.net/get?langpair=ja|en")"
+          p lingva "$(curl -s "https://lingva.ml/api/v1/auto/en/%E6%B2%88%E3%82%80%E3%82%88%E3%81%86%E3%81%AB")"
 
       - name: Build
         run: |

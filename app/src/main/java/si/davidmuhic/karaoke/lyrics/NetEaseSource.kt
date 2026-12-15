@@ -57,7 +57,7 @@ class NetEaseSource : LyricSource {
     }
 
     private fun lyricsFor(songId: Long): FoundLyrics? {
-        val url = "$BASE/api/song/lyric?" + Http.query("id" to songId.toString(), "lv" to "1", "kv" to "1", "tv" to "-1")
+        val url = "$BASE/api/song/lyric?" + Http.query("id" to songId.toString(), "lv" to "1", "kv" to "1", "tv" to "-1", "rv" to "-1")
         val (code, body) = Http.get(url, HEADERS)
         if (code != 200) throw IOException("NetEase lyric returned $code")
         val json = JSONObject(body)
@@ -67,7 +67,9 @@ class NetEaseSource : LyricSource {
         val lines = lrc.lines()
         if (lines.any { instrumentalMarker.containsMatchIn(it) }) return FoundLyrics(name, instrumental = true)
         val cleaned = lines.filterNot { creditLine.containsMatchIn(it) }.joinToString("\n")
-        return if (LrcParser.parse(cleaned).any { it.text.isNotBlank() }) FoundLyrics(name, synced = cleaned) else null
+        if (LrcParser.parse(cleaned).none { it.text.isNotBlank() }) return null
+        val romanized = json.optJSONObject("romalrc")?.optString("lyric").orEmpty()
+        return FoundLyrics(name, synced = cleaned, romanized = romanized)
     }
 
     private companion object {

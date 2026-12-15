@@ -13,8 +13,16 @@ data class Track(
     val key: String get() = "$artist|$title|$durationSec"
 }
 
-/** One timestamped lyric line. */
-data class LyricLine(val timeMs: Long, val text: String)
+/**
+ * One timestamped lyric line, optionally with a romanized form
+ * (e.g. Japanese in Latin letters) and an English translation.
+ */
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val romanized: String = "",
+    val translated: String = "",
+)
 
 /** Everything the overlay can display for the current song. */
 sealed class Lyrics {
