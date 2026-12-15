@@ -26,4 +26,19 @@ class Prefs(context: Context) {
     var fontScale: Float
         get() = sp.getFloat("font_scale", 1f)
         set(value) = sp.edit().putFloat("font_scale", value).apply()
+
+    /** Show an English translation under foreign-language lines. */
+    var showTranslation: Boolean
+        get() = sp.getBoolean("show_translation", true)
+        set(value) = sp.edit().putBoolean("show_translation", value).apply()
+
+    /** Show romanized lyrics (e.g. Japanese in Latin letters) when the source has them. */
+    var showRomanized: Boolean
+        get() = sp.getBoolean("show_romanized", true)
+        set(value) = sp.edit().putBoolean("show_romanized", value).apply()
+
+    /** Optional DeepL API key; when set, DeepL translates instead of Google. */
+    var deeplKey: String
+        get() = sp.getString("deepl_key", "").orEmpty()
+        set(value) = sp.edit().putString("deepl_key", value.trim()).apply()
 }

@@ -5,45 +5,92 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import org.json.JSONObject
+import si.davidmuhic.karaoke.Prefs
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /**
- * Finds lyrics by asking each source in turn (LRCLIB first, then NetEase) and caches
- * the result on disk, so songs heard before work without internet.
+ * Finds lyrics by asking each source in turn (LRCLIB first, then NetEase), adds an English
+ * translation for foreign songs, and caches everything on disk so songs heard before work offline.
  */
 class LyricsRepository(context: Context) {
+
+    private val prefs = Prefs(context)
 
     private val sources: List<LyricSource> = listOf(LrclibSource(), NetEaseSource())
     private val cacheDir = File(context.filesDir, "lyrics").apply { mkdirs() }
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    /** Loads lyrics on a background thread and delivers the result on the main thread. */
+    /**
+     * Loads lyrics on a background thread and delivers them on the main thread.
+     * For foreign songs the callback fires a second time once the translation is ready.
+     */
     fun load(track: Track, callback: (Lyrics) -> Unit) {
         executor.execute {
-            val result = try {
-                resolve(track)
+            val file = cacheFile(track)
+            val json = try {
+                resolve(track, file)
             } catch (e: Exception) {
                 Log.w(TAG, "Lyrics lookup failed for ${track.key}", e)
-                Lyrics.Error("No connection — lyrics will load once online")
+                main.post { callback(Lyrics.Error("No connection — lyrics will load once online")) }
+                return@execute
             }
-            main.post { callback(result) }
+            // Build results here: json is still being modified on this thread.
+            val untranslated = toLyrics(json)
+            main.post { callback(untranslated) }
+            if (addTranslation(json)) {
+                file.writeText(json.toString())
+                val translated = toLyrics(json)
+                main.post { callback(translated) }
+            }
         }
     }
 
     fun shutdown() = executor.shutdownNow()
 
-    private fun resolve(track: Track): Lyrics {
-        val file = File(cacheDir, sha1(track.key) + ".json")
+    private fun cacheFile(track: Track) = File(cacheDir, sha1(track.key) + ".json")
+
+    private fun resolve(track: Track, file: File): JSONObject {
         if (file.exists()) {
             val cached = JSONObject(file.readText())
-            if (!isStaleMiss(cached)) return toLyrics(cached)
+            if (!isStaleMiss(cached)) return cached
         }
         val fetched = toJson(fetch(track))
         file.writeText(fetched.toString())
-        return toLyrics(fetched)
+        return fetched
+    }
+
+    /**
+     * Translates the synced lines once per song (English songs are just marked as such).
+     * Returns true if [json] changed. Failures are silent: lyrics still show untranslated.
+     */
+    private fun addTranslation(json: JSONObject): Boolean {
+        if (!prefs.showTranslation || json.has("trLang") || !json.optBoolean("found")) return false
+        val texts = LrcParser.parse(json.optString("synced")).map { it.text }.filter { it.isNotBlank() }.distinct()
+        if (texts.isEmpty()) return false
+
+        val translators = buildList {
+            prefs.deeplKey.takeIf { it.isNotBlank() }?.let { add(DeepLTranslator(it)) }
+            add(GoogleTranslator())
+        }
+        for (translator in translators) {
+            val result = try {
+                translator.translate(texts)
+            } catch (e: Exception) {
+                Log.w(TAG, "Translation failed with ${translator.javaClass.simpleName}", e)
+                continue
+            }
+            json.put("trLang", result.sourceLanguage).put("trProvider", result.provider)
+            if (result.lines.isNotEmpty()) {
+                val map = JSONObject()
+                texts.forEachIndexed { i, text -> map.put(text, result.lines[i]) }
+                json.put("tr", map)
+            }
+            return true
+        }
+        return false
     }
 
     /**
@@ -86,6 +133,7 @@ class LyricsRepository(context: Context) {
             .put("instrumental", found.instrumental)
             .put("synced", found.synced)
             .put("plain", found.plain)
+            .put("roma", found.romanized)
     }
 
     private fun toLyrics(o: JSONObject): Lyrics {
@@ -93,7 +141,18 @@ class LyricsRepository(context: Context) {
         if (o.optBoolean("instrumental")) return Lyrics.Instrumental
         val source = o.optString("source", "LRCLIB")
         val synced = LrcParser.parse(o.optString("synced"))
-        if (synced.isNotEmpty()) return Lyrics.Synced(synced, source)
+        if (synced.isNotEmpty()) {
+            val romanized = LrcParser.parse(o.optString("roma")).associate { it.timeMs to it.text }
+            val translations = o.optJSONObject("tr")
+            val lines = synced.map { line ->
+                line.copy(
+                    romanized = romanized[line.timeMs].orEmpty(),
+                    translated = translations?.optString(line.text).orEmpty(),
+                )
+            }
+            val credit = o.optString("trProvider").takeIf { translations != null }
+            return Lyrics.Synced(lines, if (credit != null) "$source · translated by $credit" else source)
+        }
         val plain = o.optString("plain")
         if (plain.isNotBlank()) return Lyrics.Plain(plain.lines(), source)
         return Lyrics.NotFound

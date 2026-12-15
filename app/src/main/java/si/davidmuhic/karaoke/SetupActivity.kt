@@ -13,7 +13,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
+import android.text.Editable
+import android.text.TextWatcher
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -73,6 +76,19 @@ class SetupActivity : Activity() {
         column.addView(toggle("Show lyrics automatically when stopped", prefs.autoShow) { prefs.autoShow = it })
         column.addView(toggle("Start when the head unit boots", prefs.autoStart) { prefs.autoStart = it })
         column.addView(fontSizeSlider())
+
+        column.addView(section("Foreign songs"))
+        column.addView(toggle("Show English translation", prefs.showTranslation) { prefs.showTranslation = it })
+        column.addView(toggle("Show romanized lyrics (e.g. Japanese romaji)", prefs.showRomanized) { prefs.showRomanized = it })
+        column.addView(
+            text(
+                "Translations use Google Translate. For better quality, paste a free DeepL API key " +
+                    "(deepl.com/pro-api → Free plan) below.",
+                13f,
+                dim = true,
+            ),
+        )
+        column.addView(deeplKeyField())
 
         column.addView(section("Use"))
         column.addView(
@@ -189,6 +205,22 @@ class SetupActivity : Activity() {
             addView(label)
             addView(slider)
         }
+    }
+
+    private fun deeplKeyField(): View = EditText(this).apply {
+        hint = "DeepL API key (optional)"
+        setText(prefs.deeplKey)
+        setSingleLine()
+        textSize = 15f
+        setTextColor(Color.WHITE)
+        setHintTextColor(Color.rgb(120, 120, 125))
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                prefs.deeplKey = s?.toString().orEmpty()
+            }
+        })
     }
 
     private fun section(title: String): View = text(title.uppercase(), 13f, bold = true).apply {

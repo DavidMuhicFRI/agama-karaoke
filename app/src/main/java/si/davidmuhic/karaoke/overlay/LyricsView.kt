@@ -32,6 +32,21 @@ class LyricsView(context: Context) : View(context) {
 
     var fontScale = 1f
         set(value) {
+            if (field == value) return
+            field = value
+            relayout()
+        }
+
+    var showTranslation = true
+        set(value) {
+            if (field == value) return
+            field = value
+            relayout()
+        }
+
+    var showRomanized = true
+        set(value) {
+            if (field == value) return
             field = value
             relayout()
         }
@@ -59,8 +74,18 @@ class LyricsView(context: Context) : View(context) {
     private val barTrackPaint = Paint().apply { color = 0x33FFFFFF }
     private val barFillPaint = Paint().apply { color = ACCENT }
 
+    /** Smaller text under a lyric line: romanization and translation. */
+    private val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+
+    /** One lyric line laid out: the main text plus optional smaller lines under it. */
+    private class Block(val main: StaticLayout, val subs: List<StaticLayout>, val subGap: Int) {
+        val height: Int = main.height + subs.sumOf { it.height + subGap }
+    }
+
     // Laid-out lyric blocks and their vertical offsets inside the scrolling content.
-    private var blocks: List<StaticLayout> = emptyList()
+    private var blocks: List<Block> = emptyList()
     private var tops = IntArray(0)
     private var times = LongArray(0)
     private var contentHeight = 0
@@ -91,18 +116,22 @@ class LyricsView(context: Context) : View(context) {
         // Title scales with the screen, roughly 60% of the lyric size.
         headerPaint.textSize = max(26 * density, lyricPaint.textSize * 0.6f)
 
+        subPaint.textSize = lyricPaint.textSize * 0.52f
+        val subGap = (subPaint.textSize * 0.2f).toInt()
+
         val c = content
-        val texts: List<String> = when (c) {
-            is Lyrics.Synced -> c.lines.map { if (it.text.isBlank()) "♪" else it.text }
-            is Lyrics.Plain -> c.lines.map { it.ifBlank { " " } }
-            else -> listOf(statusText(c))
-        }
         times = if (c is Lyrics.Synced) LongArray(c.lines.size) { c.lines[it].timeMs } else LongArray(0)
-        blocks = texts.map { text ->
-            StaticLayout.Builder.obtain(text, 0, text.length, lyricPaint, textWidth)
-                .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setIncludePad(false)
-                .build()
+        blocks = when (c) {
+            is Lyrics.Synced -> c.lines.map { line ->
+                if (line.text.isBlank()) return@map Block(layout("♪", lyricPaint, textWidth), emptyList(), subGap)
+                val subs = listOfNotNull(
+                    line.romanized.takeIf { showRomanized && it.isNotBlank() && !it.equals(line.text, ignoreCase = true) },
+                    line.translated.takeIf { showTranslation && it.isNotBlank() && !it.equals(line.text, ignoreCase = true) },
+                )
+                Block(layout(line.text, lyricPaint, textWidth), subs.map { layout(it, subPaint, textWidth) }, subGap)
+            }
+            is Lyrics.Plain -> c.lines.map { Block(layout(it.ifBlank { " " }, lyricPaint, textWidth), emptyList(), subGap) }
+            else -> listOf(Block(layout(statusText(c), lyricPaint, textWidth), emptyList(), subGap))
         }
         tops = IntArray(blocks.size)
         var y = 0f
@@ -114,6 +143,12 @@ class LyricsView(context: Context) : View(context) {
         snapNextFrame = true
         invalidate()
     }
+
+    private fun layout(text: String, paint: TextPaint, width: Int): StaticLayout =
+        StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .build()
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(BACKGROUND)
@@ -140,7 +175,7 @@ class LyricsView(context: Context) : View(context) {
                 drawBlocks(canvas, anchorY, -1)
             }
             else -> {
-                val block = blocks.firstOrNull()
+                val block = blocks.firstOrNull()?.main
                 if (block != null) {
                     lyricPaint.color = 0x99FFFFFF.toInt()
                     canvas.save()
@@ -185,13 +220,21 @@ class LyricsView(context: Context) : View(context) {
             val distance = if (current < 0) i + 1 else abs(i - current)
             val alpha = if (isCurrent || current == -1 && content is Lyrics.Plain) 255 else max(45, 150 - distance * 28)
             lyricPaint.color = Color.argb(alpha, 255, 255, 255)
+            // Sub-lines in the accent tint, a bit dimmer than their main line.
+            subPaint.color = Color.argb((alpha * 0.8f).toInt(), 255, 200, 185)
 
             canvas.save()
             canvas.translate(padding, top)
             if (!isCurrent && content is Lyrics.Synced) {
-                canvas.scale(INACTIVE_SCALE, INACTIVE_SCALE, block.width / 2f, block.height / 2f)
+                canvas.scale(INACTIVE_SCALE, INACTIVE_SCALE, block.main.width / 2f, block.height / 2f)
             }
-            block.draw(canvas)
+            block.main.draw(canvas)
+            canvas.translate(0f, block.main.height.toFloat())
+            for (sub in block.subs) {
+                canvas.translate(0f, block.subGap.toFloat())
+                sub.draw(canvas)
+                canvas.translate(0f, sub.height.toFloat())
+            }
             canvas.restore()
         }
     }

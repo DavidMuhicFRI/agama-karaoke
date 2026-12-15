@@ -23,18 +23,6 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Probe APIs
-        continue-on-error: true
-        run: |
-          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-          T=$'沈むように溶けてゆくように\n二人だけの空が広がる夜に'
-          p() { echo "::notice title=$1::$(echo "$2" | head -c 300 | tr '\n' '|')"; }
-          p gtx-get "$(curl -s -G -A "$UA" --data-urlencode "q=$T" "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t")"
-          p clients5 "$(curl -s -G -A "$UA" --data-urlencode "q=$T" "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=en")"
-          p gtx-tgc "$(curl -s -G -A "$UA" --data-urlencode "q=$T" "https://translate.google.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t")"
-          p mymemory "$(curl -s -G --data-urlencode "q=$T" "https://api.mymemory.translated.net/get?langpair=ja|en")"
-          p lingva "$(curl -s "https://lingva.ml/api/v1/auto/en/%E6%B2%88%E3%82%80%E3%82%88%E3%81%86%E3%81%AB")"
-
       - name: Build
         run: |
           set -o pipefail

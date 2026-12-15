@@ -55,6 +55,8 @@ class KaraokeService : Service() {
                 updateVisibility()
             }
             fontScale = prefs.fontScale
+            showTranslation = prefs.showTranslation
+            showRomanized = prefs.showRomanized
         }
         overlay = OverlayController(this, view)
         speed = SpeedMonitor(this) { moving -> onSpeedChanged(moving) }
@@ -66,6 +68,8 @@ class KaraokeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         view.fontScale = prefs.fontScale
+        view.showTranslation = prefs.showTranslation
+        view.showRomanized = prefs.showRomanized
         when (intent?.action) {
             ACTION_TOGGLE -> if (overlay.visible) wanted = false else requestShow()
             ACTION_SHOW -> requestShow()
