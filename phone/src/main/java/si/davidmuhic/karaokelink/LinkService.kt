@@ -31,9 +31,8 @@ import java.io.IOException
  */
 class LinkService : Service() {
 
-    @Volatile private var serverSocket: BluetoothServerSocket? = null
+    private val serverSockets = java.util.concurrent.ConcurrentHashMap<Boolean, BluetoothServerSocket>()
     @Volatile private var stopping = false
-    private var acceptThread: Thread? = null
     private val handler = Handler(Looper.getMainLooper())
     private val updateCheck = object : Runnable {
         override fun run() {
@@ -50,7 +49,9 @@ class LinkService : Service() {
         startInForeground()
         running = true
         stopping = false
-        acceptThread = Thread(::acceptLoop, "link-accept").apply { start() }
+        // Secure (encrypted) and insecure listeners: some head units can only open the latter.
+        Thread({ acceptLoop(insecure = false) }, "link-accept").start()
+        Thread({ acceptLoop(insecure = true) }, "link-accept-insecure").start()
         handler.postDelayed(updateCheck, 60_000L)
     }
 
@@ -67,9 +68,11 @@ class LinkService : Service() {
         running = false
         handler.removeCallbacks(updateCheck)
         status = "Stopped"
-        try {
-            serverSocket?.close()
-        } catch (_: IOException) {
+        serverSockets.values.forEach {
+            try {
+                it.close()
+            } catch (_: IOException) {
+            }
         }
         super.onDestroy()
     }
@@ -78,7 +81,7 @@ class LinkService : Service() {
 
     /** Accepts head unit connections; retries if Bluetooth is off or the socket breaks. */
     @SuppressLint("MissingPermission")
-    private fun acceptLoop() {
+    private fun acceptLoop(insecure: Boolean) {
         while (!stopping) {
             try {
                 val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -87,9 +90,13 @@ class LinkService : Service() {
                     Thread.sleep(RETRY_MS)
                     continue
                 }
-                val server = adapter.listenUsingRfcommWithServiceRecord(LinkProtocol.SERVICE_NAME, LinkProtocol.SERVICE_UUID)
-                serverSocket = server
-                status = "Ready — waiting for the car"
+                val server = if (insecure) {
+                    adapter.listenUsingInsecureRfcommWithServiceRecord(LinkProtocol.SERVICE_NAME, LinkProtocol.INSECURE_SERVICE_UUID)
+                } else {
+                    adapter.listenUsingRfcommWithServiceRecord(LinkProtocol.SERVICE_NAME, LinkProtocol.SERVICE_UUID)
+                }
+                serverSockets[insecure] = server
+                if (connectedTo == null) status = "Ready — waiting for the car"
                 while (!stopping) {
                     val socket = server.accept()
                     Thread({ serve(socket) }, "link-client").start()
@@ -105,7 +112,7 @@ class LinkService : Service() {
                 }
             } finally {
                 try {
-                    serverSocket?.close()
+                    serverSockets.remove(insecure)?.close()
                 } catch (_: IOException) {
                 }
             }

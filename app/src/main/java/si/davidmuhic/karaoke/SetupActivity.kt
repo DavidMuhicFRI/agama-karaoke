@@ -262,7 +262,8 @@ class SetupActivity : Activity() {
                 "Phone link failed: ${e.message}. Is Karaoke Link on and Bluetooth connected?"
             }
             runOnUiThread {
-                refreshLinkStatus()
+                // Keep the full result on screen; errors are too long for a toast.
+                linkStatus.text = "Phone: ${prefs.linkName}\n$message"
                 Toast.makeText(this, message, Toast.LENGTH_LONG).show()
             }
         }.start()

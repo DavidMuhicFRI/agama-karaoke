@@ -15,6 +15,9 @@ import java.util.UUID
  */
 object LinkProtocol {
     val SERVICE_UUID: UUID = UUID.fromString("8f0e2a6c-4b1d-4c3e-9a57-6d2f1b9c7e41")
+
+    /** Unencrypted fallback channel for head units whose Bluetooth refuses secure connections. */
+    val INSECURE_SERVICE_UUID: UUID = UUID.fromString("8f0e2a6c-4b1d-4c3e-9a57-6d2f1b9c7e42")
     const val SERVICE_NAME = "KaraokeLink"
     private const val MAX_FRAME_BYTES = 8 * 1024 * 1024
 

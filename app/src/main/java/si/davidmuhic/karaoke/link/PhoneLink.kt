@@ -118,8 +118,24 @@ object PhoneLink {
         if (!adapter.isEnabled) throw IOException("Bluetooth is off")
         try {
             val device = adapter.getRemoteDevice(prefs.linkAddress)
-            val s = device.createRfcommSocketToServiceRecord(LinkProtocol.SERVICE_UUID)
-            s.connect()
+            // Discovery slows down or breaks connections; it may need a permission we don't have.
+            try {
+                adapter.cancelDiscovery()
+            } catch (_: SecurityException) {
+            }
+            val s = try {
+                device.createRfcommSocketToServiceRecord(LinkProtocol.SERVICE_UUID).also { it.connect() }
+            } catch (secureError: IOException) {
+                // Some head units only manage unencrypted connections.
+                try {
+                    device.createInsecureRfcommSocketToServiceRecord(LinkProtocol.INSECURE_SERVICE_UUID).also { it.connect() }
+                } catch (insecureError: IOException) {
+                    throw IOException(
+                        "Could not connect (secure: ${secureError.message}; insecure: ${insecureError.message})",
+                        insecureError,
+                    )
+                }
+            }
             socket = s
             input = DataInputStream(s.inputStream)
             output = DataOutputStream(s.outputStream)
