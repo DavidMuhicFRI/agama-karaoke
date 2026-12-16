@@ -18,6 +18,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 /** One screen: grant permissions, switch the link on or off, see what it's doing. */
 class MainActivity : Activity() {
@@ -27,6 +28,10 @@ class MainActivity : Activity() {
     private lateinit var toggleButton: Button
     private lateinit var permissionButton: Button
     private lateinit var batteryButton: Button
+    private lateinit var updater: Updater
+    private lateinit var updateStatus: TextView
+    private lateinit var updateButton: Button
+    private var updating = false
 
     private val refresher = object : Runnable {
         override fun run() {
@@ -37,6 +42,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        updater = Updater(this, "karaoke-link.apk", Net::getText, Net::getBytes)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24), dp(32), dp(24), dp(24))
@@ -98,6 +104,51 @@ class MainActivity : Activity() {
                 dim = true,
             ).apply { setPadding(0, dp(24), 0, 0) },
         )
+
+        updateStatus = label("Installed: build ${updater.installedBuild}", 15f).apply { setPadding(0, dp(24), 0, 0) }
+        column.addView(updateStatus)
+        updateButton = button("Check for updates") { runUpdate() }
+        column.addView(updateButton)
+
+        if (intent?.getBooleanExtra(Updater.EXTRA_INSTALL_UPDATE, false) == true) runUpdate()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(Updater.EXTRA_INSTALL_UPDATE, false)) runUpdate()
+    }
+
+    /** Check → download → hand to the system installer. */
+    private fun runUpdate() {
+        if (updating) return
+        if (!updater.canInstall()) {
+            Toast.makeText(this, "Allow Karaoke Link to install updates, then tap again", Toast.LENGTH_LONG).show()
+            updater.openInstallPermissionSettings()
+            return
+        }
+        updating = true
+        updateButton.isEnabled = false
+        updateStatus.text = "Checking for updates…"
+        Thread {
+            val message = try {
+                val release = updater.checkForUpdate()
+                if (release == null) {
+                    "Up to date (build ${updater.installedBuild})"
+                } else {
+                    runOnUiThread { updateStatus.text = "Downloading build ${release.build}…" }
+                    val apk = updater.download(release)
+                    runOnUiThread { updater.install(apk) }
+                    "Build ${release.build} downloaded — confirm the install"
+                }
+            } catch (e: Exception) {
+                "Update failed: ${e.message}"
+            }
+            runOnUiThread {
+                updateStatus.text = message
+                updateButton.isEnabled = true
+                updating = false
+            }
+        }.start()
     }
 
     override fun onResume() {

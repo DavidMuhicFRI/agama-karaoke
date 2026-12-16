@@ -1,5 +1,6 @@
 package si.davidmuhic.karaokelink
 
+import android.util.Base64
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -17,6 +18,9 @@ object Fetcher {
         "clients5.google.com",
         "api-free.deepl.com",
         "api.deepl.com",
+        // App updates (release metadata and APK downloads, which redirect to GitHub's file servers).
+        "api.github.com",
+        "github.com",
     )
     private const val TIMEOUT_MS = 10_000
 
@@ -24,17 +28,21 @@ object Fetcher {
         val url = URL(request.getString("url"))
         require(url.protocol == "https") { "Only https is allowed" }
         require(url.host in allowedHosts) { "Host not allowed: ${url.host}" }
-        val (code, body) = fetch(url, request)
-        JSONObject().put("code", code).put("body", body)
+        val (code, bytes) = fetch(url, request)
+        if (request.optBoolean("binary")) {
+            JSONObject().put("code", code).put("bodyBase64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+        } else {
+            JSONObject().put("code", code).put("body", String(bytes, Charsets.UTF_8))
+        }
     } catch (e: Exception) {
         JSONObject().put("code", -1).put("error", e.toString())
     }
 
-    private fun fetch(url: URL, request: JSONObject): Pair<Int, String> {
+    private fun fetch(url: URL, request: JSONObject): Pair<Int, ByteArray> {
         val conn = url.openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = TIMEOUT_MS
-            conn.readTimeout = TIMEOUT_MS
+            conn.readTimeout = if (request.optBoolean("binary")) 60_000 else TIMEOUT_MS
             val headers = request.optJSONObject("headers")
             headers?.keys()?.forEach { name -> conn.setRequestProperty(name, headers.getString(name)) }
 
@@ -52,7 +60,7 @@ object Fetcher {
 
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            val body = stream?.use { it.readBytes() } ?: ByteArray(0)
             return code to body
         } finally {
             conn.disconnect()

@@ -9,12 +9,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import si.davidmuhic.karaoke.lyrics.Http
 import si.davidmuhic.karaoke.lyrics.Lyrics
+import si.davidmuhic.karaoke.update.Updater
 import si.davidmuhic.karaoke.lyrics.LyricsRepository
 import si.davidmuhic.karaoke.lyrics.Track
 import si.davidmuhic.karaoke.media.MediaTracker
@@ -35,6 +39,17 @@ class KaraokeService : Service() {
     private lateinit var speed: SpeedMonitor
 
     private var currentTrack: Track? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var updater: Updater
+    private val updateCheck = object : Runnable {
+        override fun run() {
+            Thread {
+                updater.notifyIfUpdateAvailable("Karaoke", R.drawable.ic_notification, Intent(this@KaraokeService, SetupActivity::class.java))
+            }.start()
+            handler.postDelayed(this, Updater.CHECK_INTERVAL_MS)
+        }
+    }
 
     /** Whether the user (or auto-show) currently wants the lyrics on screen. */
     private var wanted = false
@@ -64,6 +79,9 @@ class KaraokeService : Service() {
         tracker.start()
         speed.start()
         onMediaChanged()
+
+        updater = Updater(this, "karaoke.apk", { url, headers -> Http.get(url, headers) }, { url, headers -> Http.download(url, headers) })
+        handler.postDelayed(updateCheck, FIRST_UPDATE_CHECK_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -85,6 +103,7 @@ class KaraokeService : Service() {
 
     override fun onDestroy() {
         running = false
+        handler.removeCallbacks(updateCheck)
         overlay.destroy()
         tracker.stop()
         speed.stop()
@@ -188,6 +207,7 @@ class KaraokeService : Service() {
 
         private const val CHANNEL_ID = "karaoke"
         private const val NOTIFICATION_ID = 1
+        private const val FIRST_UPDATE_CHECK_MS = 60_000L
 
         @Volatile
         var running = false

@@ -28,17 +28,25 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import si.davidmuhic.karaoke.link.PhoneLink
+import si.davidmuhic.karaoke.lyrics.Http
+import si.davidmuhic.karaoke.update.Updater
 
 /** Setup screen: grants permissions and edits settings. Built in code to keep the project small. */
 class SetupActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var linkStatus: TextView
+    private lateinit var updater: Updater
+    private lateinit var updateStatus: TextView
+    private lateinit var updateButton: Button
+    private var updating = false
     private val statusRows = mutableListOf<Pair<TextView, (Context) -> Boolean>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        PhoneLink.init(this)
+        updater = Updater(this, "karaoke.apk", { url, headers -> Http.get(url, headers) }, { url, headers -> Http.download(url, headers) })
 
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -124,6 +132,58 @@ class SetupActivity : Activity() {
         column.addView(button("Stop background service") {
             startService(KaraokeService.intent(this, KaraokeService.ACTION_QUIT))
         })
+
+        column.addView(section("Updates"))
+        updateStatus = text("Installed: build ${updater.installedBuild}", 15f)
+        column.addView(updateStatus)
+        updateButton = button("Check for updates") { runUpdate() }
+        column.addView(updateButton)
+
+        if (intent?.getBooleanExtra(Updater.EXTRA_INSTALL_UPDATE, false) == true) runUpdate()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra(Updater.EXTRA_INSTALL_UPDATE, false)) runUpdate()
+    }
+
+    /** Check → download → hand to the system installer, reporting progress in the Updates section. */
+    private fun runUpdate() {
+        if (updating) return
+        if (!updater.canInstall()) {
+            Toast.makeText(this, "Allow Karaoke to install updates, then tap again", Toast.LENGTH_LONG).show()
+            updater.openInstallPermissionSettings()
+            return
+        }
+        updating = true
+        updateButton.isEnabled = false
+        updateStatus.text = "Checking for updates…"
+        Thread {
+            val message = try {
+                val release = updater.checkForUpdate()
+                if (release == null) {
+                    "Up to date (build ${updater.installedBuild})"
+                } else {
+                    runOnUiThread {
+                        updateStatus.text = if (PhoneLink.shouldUse()) {
+                            "Downloading build ${release.build} through the phone (can take a minute)…"
+                        } else {
+                            "Downloading build ${release.build}…"
+                        }
+                    }
+                    val apk = updater.download(release)
+                    runOnUiThread { updater.install(apk) }
+                    "Build ${release.build} downloaded — confirm the install"
+                }
+            } catch (e: Exception) {
+                "Update failed: ${e.message}"
+            }
+            runOnUiThread {
+                updateStatus.text = message
+                updateButton.isEnabled = true
+                updating = false
+            }
+        }.start()
     }
 
     override fun onResume() {
@@ -314,7 +374,7 @@ class SetupActivity : Activity() {
         setPadding(0, dp(24), 0, dp(4))
     }
 
-    private fun button(title: String, onClick: () -> Unit): View = Button(this).apply {
+    private fun button(title: String, onClick: () -> Unit): Button = Button(this).apply {
         text = title
         setOnClickListener { onClick() }
     }

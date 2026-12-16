@@ -20,6 +20,30 @@ object Http {
     fun post(url: String, form: List<Pair<String, String>>, headers: Map<String, String> = emptyMap()): Pair<Int, String> =
         route({ PhoneLink.execute("POST", url, headers, form) }) { directPost(url, form, headers) }
 
+    /** Downloads a binary file (used for app updates), through the phone when offline. */
+    fun download(url: String, headers: Map<String, String> = emptyMap()): Pair<Int, ByteArray> {
+        if (PhoneLink.shouldUse()) return PhoneLink.download(url, headers)
+        return try {
+            directDownload(url, headers)
+        } catch (e: IOException) {
+            if (PhoneLink.isConfigured()) PhoneLink.download(url, headers) else throw e
+        }
+    }
+
+    private fun directDownload(url: String, headers: Map<String, String>): Pair<Int, ByteArray> {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = 30_000
+            headers.forEach { (name, value) -> conn.setRequestProperty(name, value) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            return code to (stream?.use { it.readBytes() } ?: ByteArray(0))
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     /** Uses the phone when offline; if a direct request fails and a phone is set up, tries the phone too. */
     private fun route(viaPhone: () -> Pair<Int, String>, direct: () -> Pair<Int, String>): Pair<Int, String> {
         if (PhoneLink.shouldUse()) return viaPhone()

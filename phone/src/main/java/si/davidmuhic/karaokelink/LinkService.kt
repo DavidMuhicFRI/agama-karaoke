@@ -13,7 +13,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -32,6 +34,16 @@ class LinkService : Service() {
     @Volatile private var serverSocket: BluetoothServerSocket? = null
     @Volatile private var stopping = false
     private var acceptThread: Thread? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val updateCheck = object : Runnable {
+        override fun run() {
+            Thread {
+                Updater(this@LinkService, "karaoke-link.apk", Net::getText, Net::getBytes)
+                    .notifyIfUpdateAvailable("Karaoke Link", R.drawable.ic_notification, Intent(this@LinkService, MainActivity::class.java))
+            }.start()
+            handler.postDelayed(this, Updater.CHECK_INTERVAL_MS)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -39,6 +51,7 @@ class LinkService : Service() {
         running = true
         stopping = false
         acceptThread = Thread(::acceptLoop, "link-accept").apply { start() }
+        handler.postDelayed(updateCheck, 60_000L)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -52,6 +65,7 @@ class LinkService : Service() {
     override fun onDestroy() {
         stopping = true
         running = false
+        handler.removeCallbacks(updateCheck)
         status = "Stopped"
         try {
             serverSocket?.close()

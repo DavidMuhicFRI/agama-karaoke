@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import si.davidmuhic.karaoke.Prefs
@@ -23,6 +24,7 @@ import java.util.concurrent.TimeUnit
 object PhoneLink {
 
     private const val REQUEST_TIMEOUT_SEC = 20L
+    private const val DOWNLOAD_TIMEOUT_SEC = 180L
 
     private lateinit var appContext: Context
     private val watchdog = Executors.newSingleThreadScheduledExecutor()
@@ -48,8 +50,7 @@ object PhoneLink {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    /** Performs a request through the phone; returns (HTTP code, body). Retries once on a stale connection. */
-    @Synchronized
+    /** Performs a request through the phone; returns (HTTP code, body). */
     fun execute(
         method: String,
         url: String,
@@ -61,16 +62,34 @@ object PhoneLink {
             .put("url", url)
             .put("headers", JSONObject(headers))
             .put("form", JSONArray(form.map { JSONArray(listOf(it.first, it.second)) }))
-            .toString()
+        val response = send(request, REQUEST_TIMEOUT_SEC)
+        return response.getInt("code") to response.optString("body")
+    }
 
+    /** Downloads a binary file (an app update) through the phone; slow over Bluetooth, so a long timeout. */
+    fun download(url: String, headers: Map<String, String>): Pair<Int, ByteArray> {
+        val request = JSONObject()
+            .put("method", "GET")
+            .put("url", url)
+            .put("headers", JSONObject(headers))
+            .put("binary", true)
+        val response = send(request, DOWNLOAD_TIMEOUT_SEC)
+        if (!response.has("bodyBase64")) throw IOException("Phone app is too old for updates — update Karaoke Link first")
+        return response.getInt("code") to Base64.decode(response.getString("bodyBase64"), Base64.DEFAULT)
+    }
+
+    /** Sends a request, retrying once on a stale connection; returns the phone's response. */
+    @Synchronized
+    private fun send(request: JSONObject, timeoutSec: Long): JSONObject {
+        val message = request.toString()
         var lastError: IOException? = null
         repeat(2) {
             try {
                 connect()
-                val response = JSONObject(roundTrip(request))
+                val response = JSONObject(roundTrip(message, timeoutSec))
                 val code = response.optInt("code", -1)
                 if (code == -1) throw IOException("Phone could not fetch: ${response.optString("error")}")
-                return code to response.optString("body")
+                return response
             } catch (e: IOException) {
                 lastError = e
                 disconnect()
@@ -80,9 +99,9 @@ object PhoneLink {
     }
 
     /** Sends one request and waits for the answer; a watchdog closes the socket if the phone hangs. */
-    private fun roundTrip(request: String): String {
+    private fun roundTrip(request: String, timeoutSec: Long): String {
         val s = socket ?: throw IOException("Not connected")
-        val timeout = watchdog.schedule({ closeQuietly(s) }, REQUEST_TIMEOUT_SEC, TimeUnit.SECONDS)
+        val timeout = watchdog.schedule({ closeQuietly(s) }, timeoutSec, TimeUnit.SECONDS)
         try {
             LinkProtocol.write(output!!, request)
             return LinkProtocol.read(input!!)

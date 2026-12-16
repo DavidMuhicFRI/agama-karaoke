@@ -10,8 +10,8 @@ import java.util.UUID
  * phone/src/main/java/si/davidmuhic/karaokelink/LinkProtocol.kt).
  *
  * Each message is one JSON object, sent as a 4-byte big-endian length followed by UTF-8 bytes.
- * Request:  {"method": "GET"|"POST", "url": "...", "headers": {..}, "form": [["k","v"], ..]}
- * Response: {"code": 200, "body": "..."} or {"code": -1, "error": "..."}
+ * Request:  {"method": "GET"|"POST", "url": "...", "headers": {..}, "form": [["k","v"], ..], "binary": false}
+ * Response: {"code": 200, "body": "..."} — or "bodyBase64" instead of "body" when binary — or {"code": -1, "error": "..."}
  */
 object LinkProtocol {
     val SERVICE_UUID: UUID = UUID.fromString("8f0e2a6c-4b1d-4c3e-9a57-6d2f1b9c7e41")
